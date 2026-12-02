@@ -5,7 +5,7 @@ function getWhatsAppConfig() {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
 
   if (!token || !phoneNumberId) {
-    throw new Error("Faltan WHATSAPP_ACCESS_TOKEN o WHATSAPP_PHONE_NUMBER_ID en .env.local");
+    throw new Error("Faltan WHATSAPP_ACCESS_TOKEN o WHATSAPP_PHONE_NUMBER_ID en las variables de entorno");
   }
 
   return { token, phoneNumberId };
@@ -23,6 +23,8 @@ export async function sendAppointmentReminder({
   startTimeIso: string;
 }) {
   const { token, phoneNumberId } = getWhatsAppConfig();
+  const templateName = process.env.WHATSAPP_TEMPLATE_NAME;
+  const templateLang = process.env.WHATSAPP_TEMPLATE_LANG || "es_ES";
 
   const dateText = new Date(startTimeIso).toLocaleString("es-ES", {
     timeZone: "Europe/Madrid",
@@ -33,15 +35,38 @@ export async function sendAppointmentReminder({
     minute: "2-digit",
   });
 
-  const res = await fetch(
-    `https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+  const payload = templateName
+    ? {
+        messaging_product: "whatsapp",
+        to,
+        type: "template",
+        template: {
+          name: templateName,
+          language: { code: templateLang },
+          components: [
+            {
+              type: "body",
+              parameters: [
+                { type: "text", text: clinicName },
+                { type: "text", text: dateText },
+              ],
+            },
+            {
+              type: "button",
+              sub_type: "quick_reply",
+              index: "0",
+              parameters: [{ type: "payload", payload: `confirm_${appointmentId}` }],
+            },
+            {
+              type: "button",
+              sub_type: "quick_reply",
+              index: "1",
+              parameters: [{ type: "payload", payload: `cancel_${appointmentId}` }],
+            },
+          ],
+        },
+      }
+    : {
         messaging_product: "whatsapp",
         to,
         type: "interactive",
@@ -54,22 +79,26 @@ export async function sendAppointmentReminder({
             buttons: [
               {
                 type: "reply",
-                reply: {
-                  id: `confirm_${appointmentId}`,
-                  title: "Confirmar cita",
-                },
+                reply: { id: `confirm_${appointmentId}`, title: "Confirmar cita" },
               },
               {
                 type: "reply",
-                reply: {
-                  id: `cancel_${appointmentId}`,
-                  title: "Cancelar cita",
-                },
+                reply: { id: `cancel_${appointmentId}`, title: "Cancelar cita" },
               },
             ],
           },
         },
-      }),
+      };
+
+  const res = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
     }
   );
 

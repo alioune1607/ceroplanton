@@ -11,6 +11,7 @@ import {
   Phone,
   RefreshCw,
   Send,
+  CreditCard,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -20,6 +21,7 @@ interface Clinic {
   alert_phone: string | null;
   reminder_hours_before: number;
   is_active: boolean;
+  subscription_status?: string | null;
 }
 
 interface Appointment {
@@ -55,6 +57,7 @@ export default function DashboardClient({
   const [saving, setSaving] = useState(false);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [billingLoading, setBillingLoading] = useState(false);
 
   async function handleSync() {
     setSyncing(true);
@@ -113,6 +116,28 @@ export default function DashboardClient({
     setMessage(error ? "Error guardando ajustes." : "Ajustes de tu clínica guardados.");
   }
 
+
+const isSubscribed =
+  initialClinic.subscription_status === "active" ||
+  initialClinic.subscription_status === "trialing";
+
+async function handleBilling(endpoint: "/api/stripe/checkout" | "/api/stripe/portal") {
+  setBillingLoading(true);
+  setMessage(null);
+  try {
+    const res = await fetch(endpoint, { method: "POST" });
+    const data = await res.json();
+    if (!res.ok || !data.url) {
+      setMessage(`Error facturación: ${data.error || "No se pudo abrir Stripe"}`);
+    } else {
+      window.location.href = data.url;
+    }
+  } catch {
+    setMessage("Error de conexión con Stripe.");
+  } finally {
+    setBillingLoading(false);
+  }
+}
   async function handleLogout() {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -143,6 +168,33 @@ export default function DashboardClient({
       </header>
 
       <main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
+        <section className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
+  <div>
+    <p className="text-sm font-bold text-slate-900">
+      {isSubscribed ? "Plan Fundador activo (15 €/mes)" : "Activa el envío automático 24/7"}
+    </p>
+    <p className="text-xs text-slate-500">
+      {isSubscribed
+        ? "Tus recordatorios automáticos están activos. Puedes gestionar tu tarjeta o facturas en cualquier momento."
+        : "Empieza con 14 días gratis. Sin permanencia y cancela en 1 clic."}
+    </p>
+  </div>
+  <button
+    type="button"
+    disabled={billingLoading}
+    onClick={() =>
+      handleBilling(isSubscribed ? "/api/stripe/portal" : "/api/stripe/checkout")
+    }
+    className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+  >
+    <CreditCard className="h-4 w-4" />
+    {billingLoading
+      ? "Abriendo Stripe..."
+      : isSubscribed
+        ? "Gestionar suscripción"
+        : "Probar 14 días gratis (15 €/mes)"}
+  </button>
+</section>
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-base font-bold text-slate-900">Datos de tu clínica</h2>
           <p className="mt-1 text-xs text-slate-500">
